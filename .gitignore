@@ -1,0 +1,13 @@
+.env
+
+# Dữ liệu Docker MySQL
+mysql_data/
+*/mysql_data/
+
+# Dữ liệu dump local
+backend/data.json
+
+# OS & IDE
+.DS_Store
+.vscode/
+.idea/
