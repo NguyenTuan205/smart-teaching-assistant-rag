@@ -51,29 +51,35 @@ chatbox-rag/
 
 ### 1. Configure Environment Variables
 
-Copy the example environment files and fill in your credentials (`SECRET_KEY`, `CLIENT_ID`, `GOOGLE_API_KEY`, database passwords, etc.):
+Copy the example environment files and update the placeholder values (`SECRET_KEY`, database passwords, etc.):
 
 ```bash
 cp .env.example .env
 cp frontend/.env.example frontend/.env
 ```
 
-### 2. Start All Services
+### 2. Obtain a Gemini API Key (and Google OAuth Credentials)
+
+1. Go to [Google AI Studio](https://aistudio.google.com/apikey) and sign in with your Google account.
+2. Click **Create API key**, copy the generated key, and paste it into `GOOGLE_API_KEY` in your `.env` file.
+3. *(For Google Sign-In)* Create an OAuth 2.0 Web Client ID in [Google Cloud Console](https://console.cloud.google.com/apis/credentials) with authorized JavaScript origin `http://localhost:5173`, then set `CLIENT_ID` (in `.env`) and `VITE_GOOGLE_CLIENT_ID` (in `frontend/.env`).
+
+### 3. Start All Services
 
 ```bash
 docker compose up --build
 ```
 
-Wait 1–2 minutes for MySQL, ChromaDB, Django migrations, and Vite to initialize.
+Wait a few minutes on the first build for Docker images, Python/Node dependencies, MySQL, ChromaDB, and Django migrations to finish initializing.
 
-### 3. Access the Application
+### 4. Access the Application
 
 - **Frontend (Web App):** `http://localhost:5173`
 - **Backend API & Django Admin:** `http://localhost:8000/admin/`
 - **phpMyAdmin:** `http://localhost:8081`
 - **ChromaDB:** `http://localhost:8001`
 
-### 4. Create an Admin Account
+### 5. Create an Admin Account
 
 **Option A — Django CLI:**
 ```bash
