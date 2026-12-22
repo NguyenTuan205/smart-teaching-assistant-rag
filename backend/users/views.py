@@ -38,7 +38,12 @@ class UserListView(APIView):
     permission_classes = [IsAuthenticated] 
 
     def get(self, request):
-        #Lấy danh sách User (?role=student hoặc ?role=teacher)
+        if not (getattr(request.user, 'is_admin', False) or getattr(request.user, 'is_teacher', False)):
+            return Response(
+                {"message": "Bạn không có quyền xem danh sách người dùng!"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        # Lấy danh sách User (?role=student hoặc ?role=teacher)
         role_filter = request.query_params.get('role', None)
         users = services.get_all_users(role=role_filter)
         serializer = UserListDetailSerializer(users, many=True)
@@ -78,6 +83,11 @@ class UserDetailView(APIView):
 
     def get(self, request, user_id):
         user = self.get_object(user_id)
+        if not getattr(request.user, 'is_admin', False) and request.user.id != user.id:
+            return Response(
+                {"message": "Bạn không có quyền xem thông tin người dùng này!"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = UserListDetailSerializer(user)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -190,6 +200,11 @@ class UserCoursesView(APIView):
 
     def get(self, request, user_id):
         user = self.get_object(user_id)
+        if not getattr(request.user, 'is_admin', False) and request.user.id != user.id:
+            return Response(
+                {"message": "Bạn không có quyền xem danh sách môn học của người dùng này!"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         try:
             if user.role == User.Role.TEACHER:
                 courses = user.teaching_courses.all()

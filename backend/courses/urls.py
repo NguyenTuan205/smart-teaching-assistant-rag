@@ -1,4 +1,5 @@
 from django.urls import path
+
 from . import views
 
 urlpatterns = [
@@ -22,16 +23,4 @@ urlpatterns = [
     path('import/', views.ImportCourseExcelView.as_view(), name='import-courses'),
     
     path('import/members/', views.ImportMembersExcelView.as_view(), name='global-members-import'),
-    
-    # POST: Thêm sinh viên vào môn | DELETE: Xóa sinh viên khỏi môn
-    # URL thực tế: /courses/<id>/students/
-    #path('<int:course_id>/students/<int:student_id>/', views.CourseStudentView.as_view(), name='course-students'),
-    
-    # GET: Lấy các môn mà 1 sinh viên đang học (kèm điểm số)
-    # URL thực tế: /courses/students/<id>/
-    #path('students/<int:student_id>/', views.StudentCoursesView.as_view(), name='student-courses'),
-    
-    # PUT: Cập nhật điểm cho sinh viên
-    # URL thực tế: /courses/<id>/students/<id>/grade/
-    #path('<int:course_id>/students/<int:student_id>/grade/', views.StudentGradeView.as_view(), name='student-grade'),
 ]

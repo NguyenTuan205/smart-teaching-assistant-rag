@@ -5,6 +5,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.http import StreamingHttpResponse, JsonResponse
 from rest_framework import status
+from courses.models import Course
+from config.permissions import user_can_access_course
 from .serializers import ChatMessageSerializer, ChatSessionSerializer, ChatInputSerializer 
 
 class ChatSessionListView(APIView):
@@ -41,6 +43,13 @@ class ChatMessageSendView(APIView):
         serializer = ChatInputSerializer(data=request.data)
     
         if serializer.is_valid():
+            course = Course.objects.filter(id=serializer.validated_data['course_id']).first()
+            if course and not user_can_access_course(request.user, course):
+                return JsonResponse(
+                    {"success": False, "error": "Bạn không có quyền truy cập khóa học này."},
+                    status=403,
+                )
+
             success, result_or_stream, session_id = services.process_chat_message(
                 request.user, 
                 serializer.validated_data

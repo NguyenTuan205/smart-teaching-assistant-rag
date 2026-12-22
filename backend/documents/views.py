@@ -6,10 +6,11 @@ from django.shortcuts import get_object_or_404
 from django.core.exceptions import ValidationError
 from rest_framework.parsers import MultiPartParser, FormParser
 
+from courses.models import Course
 from .models import Document
 from .serializers import DocumentSerializer
 from .services import create_document_service, delete_document_service
-from config.permissions import IsAdminOrTeacher
+from config.permissions import IsAdminOrTeacher, user_can_manage_course_documents
 
 class DocumentListCreateAPIView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrTeacher]
@@ -44,6 +45,15 @@ class DocumentListCreateAPIView(APIView):
                 "message": "Vui lòng chọn file",
                 "data": None
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        course = get_object_or_404(Course, id=course_id)
+        if not user_can_manage_course_documents(request.user, course):
+            return Response({
+                "success": False,
+                "message": "Bạn chỉ có quyền đăng tài liệu cho khóa học được phân công.",
+                "data": None,
+                "errors": None
+            }, status=status.HTTP_403_FORBIDDEN)
 
         result = create_document_service(
             user=request.user,

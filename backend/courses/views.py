@@ -4,8 +4,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
 from . import services
-from .serializers import CourseSerializer, EnrollmentSerializer
-from config.permissions import IsAdmin
+from .serializers import CourseSerializer
+from config.permissions import user_can_access_course
 
 # Create your views here.
 
@@ -62,7 +62,13 @@ class CourseDetailView(APIView):
         course = services.get_course_detail(course_id)
         if not course:
             return Response({"success": False, "message": "Môn học không tồn tại.", "data": None}, status=status.HTTP_404_NOT_FOUND)
-            
+
+        if not user_can_access_course(request.user, course):
+            return Response(
+                {"success": False, "message": "Bạn không có quyền truy cập môn học này.", "data": None},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = CourseSerializer(course)
         return Response({"success": True, "message": "Thành công.", "data": serializer.data}, status=status.HTTP_200_OK)
 
@@ -86,75 +92,7 @@ class CourseDetailView(APIView):
         status_code = status.HTTP_200_OK if result['success'] else status.HTTP_404_NOT_FOUND
         return Response({"success": result['success'], "message": result['message'], "data": None}, status=status_code)
 
-# 2. QUẢN LÝ SINH VIÊN TRONG MÔN HỌC
-
-class CourseStudentView(APIView):
-    permission_classes = [IsAuthenticated]
-    
-    def post(self, request, course_id, student_id):
-        if not request.user.is_admin:
-            return Response({
-                "success": False,
-                "message": "Bạn không có quyền này!",
-                "data": None
-            }, status=status.HTTP_403_FORBIDDEN)
-            
-        result = services.add_student_to_course(course_id, student_id)
-        
-        if not result['success']:
-            return Response({
-                "success": False,
-                "message": result['message'],
-                "data": None
-            }, status=status.HTTP_400_BAD_REQUEST)
-            
-        serializer = EnrollmentSerializer(result['data'])
-        return Response({
-            "success": True,
-            "message": result['message'],
-            "data": serializer.data
-        }, status=status.HTTP_201_CREATED)
-
-    def delete(self, request, course_id, student_id):
-        
-        if not request.user.is_admin:
-            return Response({
-                "success": False,
-                "message": "Bạn không có quyền này",
-                "data": None
-            }, status=status.HTTP_403_FORBIDDEN)
-            
-        result = services.remove_student_from_course(course_id, student_id)
-        
-        status_code = status.HTTP_200_OK if result['success'] else status.HTTP_400_BAD_REQUEST
-        return Response({
-            "success": result['success'],
-            "message": result['message'],
-            "data": None
-        }, status=status_code)
-
-class StudentGradeView(APIView):
-    permission_classes = [IsAuthenticated]
-    
-    def put(self, request, course_id, student_id):
-        # Chấm điểm: Cho phép cả Admin và Teacher
-        if not (request.user.is_admin or request.user.is_teacher):
-            return Response({
-                "success": False,
-                "message": "Chỉ Admin hoặc Giáo viên mới được cập nhật điểm.",
-                "data": None
-            }, status=status.HTTP_403_FORBIDDEN)
-
-        grade = request.data.get('grade')
-        result = services.update_student_grade(course_id, student_id, grade)
-        
-        if not result['success']:
-            return Response({"success": False, "message": result['message'], "data": None}, status=status.HTTP_404_NOT_FOUND)
-            
-        serializer = EnrollmentSerializer(result['data'])
-        return Response({"success": True, "message": result['message'], "data": serializer.data}, status=status.HTTP_200_OK)
-
-# 3. QUẢN LÝ GIÁO VIÊN VÀ TRUY VẤN NGƯỢC
+# 2. QUẢN LÝ GIÁO VIÊN VÀ TRUY VẤN NGƯỢC
 
 class CourseTeacherView(APIView):
     permission_classes = [IsAuthenticated]
@@ -204,8 +142,13 @@ class CourseTeacherView(APIView):
         
 class TeacherCoursesView(APIView):
     permission_classes = [IsAuthenticated]
-    
+
     def get(self, request, teacher_id):
+        if not request.user.is_admin and not (request.user.is_teacher and request.user.id == teacher_id):
+            return Response(
+                {"success": False, "message": "Bạn không có quyền xem danh sách môn học của giáo viên này.", "data": None},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         courses = services.get_courses_by_teacher(teacher_id)
         serializer = CourseSerializer(courses, many=True)
         return Response({
@@ -214,18 +157,6 @@ class TeacherCoursesView(APIView):
             "data": serializer.data
         }, status=status.HTTP_200_OK)
 
-class StudentCoursesView(APIView):
-    permission_classes = [IsAuthenticated]
-    
-    def get(self, request, student_id):
-        enrollments = services.get_courses_by_student(student_id)
-        serializer = EnrollmentSerializer(enrollments, many=True)
-        return Response({
-            "success": True,
-            "message": "Lấy danh sách môn học của sinh viên thành công.",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
-        
 class ImportCourseExcelView(APIView):
     
     parser_classes = (MultiPartParser, FormParser)
