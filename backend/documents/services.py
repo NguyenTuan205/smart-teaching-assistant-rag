@@ -5,15 +5,14 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.conf import settings
 import logging
-import chromadb
 
 from .models import Document
 from courses.models import Course
 from .rag_services import process_and_embed_document
+from .vector_store import get_chroma_client
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-chroma_client = chromadb.HttpClient(host='chromadb', port=8000)
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt']
@@ -83,7 +82,7 @@ def delete_document_service(document_instance):
     try:
         # 1. Xoá vector trong Chroma
         try:
-            collection = chroma_client.get_collection(settings.CHROMA_COLLECTION_NAME)
+            collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
             collection.delete(where={"document_id": document_instance.id})
             print(f"Deleted vectors for document {document_instance.id}")
         except Exception as e:

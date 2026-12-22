@@ -1,5 +1,4 @@
 from .models import ChatSession, ChatMessage, Course
-import chromadb
 import time
 from django.conf import settings
 from django.http import StreamingHttpResponse
@@ -8,32 +7,16 @@ from rest_framework.response import Response
 from rest_framework import status
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_huggingface import HuggingFaceEmbeddings
 
-from langchain_chroma import Chroma
-from langchain.chains import create_retrieval_chain, create_history_aware_retriever
 from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import HumanMessage, AIMessage
 
+from documents.vector_store import get_vectorstore
+
 #config
 MAX_HISTORY_CHARS = 1000
 MAX_MESSAGE_CHARS = 300
-
-chroma_client = chromadb.HttpClient(
-    host=settings.CHROMA_HOST, 
-    port=settings.CHROMA_PORT
-)
-
-embeddings = HuggingFaceEmbeddings(
-    model_name="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-)
-
-vectorstore = Chroma(
-    client=chroma_client,
-    embedding_function=embeddings,
-    collection_name=settings.CHROMA_COLLECTION_NAME
-)
 
 retriever_cache = {}
 
@@ -43,7 +26,7 @@ def get_retriever(course_id=None):
         search_kwargs = {"k": 6}
         if course_id:
             search_kwargs["filter"] = {"course_id": course_id}
-        retriever_cache[key] = vectorstore.as_retriever(search_kwargs=search_kwargs)
+        retriever_cache[key] = get_vectorstore().as_retriever(search_kwargs=search_kwargs)
     return retriever_cache[key]
 
 def trim_message(msg):

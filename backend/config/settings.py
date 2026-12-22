@@ -9,27 +9,30 @@ https://docs.djangoproject.com/en/6.0/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
-from pathlib import Path
 import os
-from dotenv import load_dotenv
 from datetime import timedelta
-import chromadb
-from langchain_chroma import Chroma
+from pathlib import Path
 
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Cấu hình lưu trữ Vector DB
-CHROMA_HOST = os.getenv('CHROMA_HOST')
-CHROMA_PORT = int(os.getenv('CHROMA_PORT'))
-CHROMA_COLLECTION_NAME = os.getenv('CHROMA_COLLECTION_NAME')
-
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media') 
-MEDIA_URL = '/media/'
-# Tải các biến từ file .env vào môi trường
+# Tải các biến từ file .env vào môi trường trước khi đọc cấu hình
 env_path = BASE_DIR.parent / ".env"
 load_dotenv(env_path)
+
+# Cấu hình lưu trữ Vector DB
+CHROMA_HOST = os.getenv('CHROMA_HOST', 'localhost')
+CHROMA_PORT = int(os.getenv('CHROMA_PORT', '8000'))
+CHROMA_COLLECTION_NAME = os.getenv('CHROMA_COLLECTION_NAME', 'course_documents')
+EMBEDDING_MODEL_NAME = os.getenv(
+    'EMBEDDING_MODEL_NAME',
+    'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+)
+
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+MEDIA_URL = '/media/'
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
@@ -38,10 +41,14 @@ load_dotenv(env_path)
 SECRET_KEY = os.environ.get('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
-GOOGLE_CLIENT_ID =os.environ.get('CLIENT_ID')
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "").split(",")
+GOOGLE_CLIENT_ID = os.environ.get('CLIENT_ID')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+    if host.strip()
+]
 
 # Application definition
 INSTALLED_APPS = [
@@ -167,16 +174,16 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
-# --- ĐÃ SỬA CẤU HÌNH CORS ---
-# Tạm tắt cái này để dễ dàng test local
-# CORS_ALLOWED_ORIGINS = [
-#     "http://localhost:5173",
-#     "http://127.0.0.1:5173",
-#     "http://127.0.0.1:5500",
-# ]
-
-# Bật cho phép mọi domain gọi tới (Dùng khi test Dev)
-CORS_ALLOW_ALL_ORIGINS = True
+# Cấu hình CORS đọc từ biến môi trường (mặc định an toàn cho production)
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        'CORS_ALLOWED_ORIGINS',
+        'http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',')
+    if origin.strip()
+]
+CORS_ALLOW_ALL_ORIGINS = os.getenv('CORS_ALLOW_ALL_ORIGINS', 'False').lower() in ('true', '1', 'yes')
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = [
     "X-Chat-Session-Id",

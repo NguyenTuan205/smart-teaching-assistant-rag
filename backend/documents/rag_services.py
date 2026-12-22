@@ -5,13 +5,10 @@ import docx  # Thư viện python-docx đọc Word
 from django.conf import settings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_chroma import Chroma
-import chromadb
 from .models import Document
+from .vector_store import get_chroma_client, get_vectorstore
 
 logger = logging.getLogger(__name__)
-chroma_client = chromadb.HttpClient(host='chromadb', port=8000)
 
 def extract_pages_from_file(file_path: str, file_extension: str) -> list:
     #tách chữ từ file vật lý -> trả về danh sách: [{"page": 1, "text": "..."}, {"page": 2, "text": "..."}]
@@ -79,7 +76,7 @@ def _rollback_document_creation(doc):
     #Hàm phụ để dọn dẹp khi quá trình embedding thất bại
     try:
         # Xóa vector (nếu đã kịp insert một phần)
-        collection = chroma_client.get_collection(settings.CHROMA_COLLECTION_NAME)
+        collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
         collection.delete(where={"document_id": doc.id})
     except: pass
 
@@ -141,24 +138,15 @@ def process_and_embed_document(document_id: int):
         if not all_chunks:
             return doc, False, "Không thể phân mảnh nội dung tài liệu."
 
-        # Dùng AI Local của HuggingFace để chạy trên máy
-        embeddings_model = HuggingFaceEmbeddings(
-            model_name="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-        )
-
-        # 5. Lưu vào ChromaDB
-        vectorstore = Chroma(
-            client=chroma_client,
-            embedding_function=embeddings_model,
-            collection_name=settings.CHROMA_COLLECTION_NAME
-        )
+        # 5. Lưu vào ChromaDB qua lazy singleton vector store
+        vectorstore = get_vectorstore()
         try:
             vectorstore.add_texts(
                 texts=all_chunks,
                 metadatas=metadatas
             )
 
-            collection = chroma_client.get_collection(settings.CHROMA_COLLECTION_NAME)
+            collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
             print("Total after insert:", collection.count())
             
             #Thành công => Đổi trạng thái file thành READY
