@@ -23,12 +23,12 @@ env_path = BASE_DIR.parent / ".env"
 load_dotenv(env_path)
 
 # Cấu hình lưu trữ Vector DB
-CHROMA_HOST = os.getenv('CHROMA_HOST', 'localhost')
-CHROMA_PORT = int(os.getenv('CHROMA_PORT', '8000'))
-CHROMA_COLLECTION_NAME = os.getenv('CHROMA_COLLECTION_NAME', 'course_documents')
-EMBEDDING_MODEL_NAME = os.getenv(
-    'EMBEDDING_MODEL_NAME',
-    'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2',
+CHROMA_HOST = os.getenv('CHROMA_HOST') or 'localhost'
+CHROMA_PORT = int(os.getenv('CHROMA_PORT') or '8000')
+CHROMA_COLLECTION_NAME = os.getenv('CHROMA_COLLECTION_NAME') or 'course_documents'
+EMBEDDING_MODEL_NAME = (
+    os.getenv('EMBEDDING_MODEL_NAME')
+    or 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
 )
 
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')

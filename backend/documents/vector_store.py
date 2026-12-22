@@ -1,18 +1,21 @@
 """
-Lazy singleton seam for ChromaDB client, HuggingFace embeddings, and LangChain Chroma vector store.
+Thread-safe lazy singleton seam for ChromaDB client, HuggingFace embeddings,
+and LangChain Chroma vector store.
 
 Keeping these imports and initializations lazy prevents network connections and
-~470 MB model loads at module import time, and provides a single mocking seam for tests.
+~470 MB model loads at module import time, prevents double-loading under Gunicorn
+gthread concurrency (ADR-0001), and provides a single mocking seam for tests.
 """
+import threading
 from functools import lru_cache
 
 from django.conf import settings
 
-DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+_init_lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
-def get_chroma_client():
+def _create_chroma_client():
     import chromadb
 
     return chromadb.HttpClient(
@@ -21,27 +24,46 @@ def get_chroma_client():
     )
 
 
+def get_chroma_client():
+    with _init_lock:
+        return _create_chroma_client()
+
+
 @lru_cache(maxsize=1)
-def get_embeddings():
+def _create_embeddings():
     from langchain_huggingface import HuggingFaceEmbeddings
 
-    model_name = getattr(settings, "EMBEDDING_MODEL_NAME", DEFAULT_EMBEDDING_MODEL)
-    return HuggingFaceEmbeddings(model_name=model_name)
+    return HuggingFaceEmbeddings(model_name=settings.EMBEDDING_MODEL_NAME)
+
+
+def get_embeddings():
+    with _init_lock:
+        return _create_embeddings()
 
 
 @lru_cache(maxsize=1)
-def get_vectorstore():
+def _create_vectorstore():
     from langchain_chroma import Chroma
 
     return Chroma(
-        client=get_chroma_client(),
-        embedding_function=get_embeddings(),
+        client=_create_chroma_client(),
+        embedding_function=_create_embeddings(),
         collection_name=settings.CHROMA_COLLECTION_NAME,
     )
 
 
+def get_vectorstore():
+    with _init_lock:
+        return _create_vectorstore()
+
+
+def get_chroma_collection():
+    return get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
+
+
 def clear_vector_store_cache():
     """Clear all cached vector store singletons (useful in test teardown)."""
-    get_vectorstore.cache_clear()
-    get_embeddings.cache_clear()
-    get_chroma_client.cache_clear()
+    with _init_lock:
+        _create_vectorstore.cache_clear()
+        _create_embeddings.cache_clear()
+        _create_chroma_client.cache_clear()

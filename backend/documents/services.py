@@ -9,7 +9,7 @@ import logging
 from .models import Document
 from courses.models import Course
 from .rag_services import process_and_embed_document
-from .vector_store import get_chroma_client
+from .vector_store import get_chroma_collection
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def delete_document_service(document_instance):
     try:
         # 1. Xoá vector trong Chroma
         try:
-            collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
+            collection = get_chroma_collection()
             collection.delete(where={"document_id": document_instance.id})
             print(f"Deleted vectors for document {document_instance.id}")
         except Exception as e:

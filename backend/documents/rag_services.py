@@ -6,7 +6,7 @@ from django.conf import settings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from .models import Document
-from .vector_store import get_chroma_client, get_vectorstore
+from .vector_store import get_chroma_collection, get_vectorstore
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ def _rollback_document_creation(doc):
     #Hàm phụ để dọn dẹp khi quá trình embedding thất bại
     try:
         # Xóa vector (nếu đã kịp insert một phần)
-        collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
+        collection = get_chroma_collection()
         collection.delete(where={"document_id": doc.id})
     except: pass
 
@@ -146,7 +146,7 @@ def process_and_embed_document(document_id: int):
                 metadatas=metadatas
             )
 
-            collection = get_chroma_client().get_collection(settings.CHROMA_COLLECTION_NAME)
+            collection = get_chroma_collection()
             print("Total after insert:", collection.count())
             
             #Thành công => Đổi trạng thái file thành READY

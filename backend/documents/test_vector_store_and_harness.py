@@ -20,7 +20,7 @@ def test_env_boolean_defaults_are_safe_when_unset(monkeypatch):
     """Production defaults for DEBUG and CORS_ALLOW_ALL_ORIGINS are False when env vars are absent."""
     monkeypatch.delenv("DEBUG", raising=False)
     monkeypatch.delenv("CORS_ALLOW_ALL_ORIGINS", raising=False)
-    monkeypatch.delenv("CHROMA_PORT", raising=False)
+    monkeypatch.setenv("CHROMA_PORT", "")
 
     import config.settings as base_settings
 
@@ -94,6 +94,10 @@ def test_vector_store_getters_are_lazy_singletons():
             embedding_function=fake_embeddings,
             collection_name=settings.CHROMA_COLLECTION_NAME,
         )
+
+        collection = vector_store.get_chroma_collection()
+        fake_client.get_collection.assert_called_once_with(settings.CHROMA_COLLECTION_NAME)
+        assert collection is fake_client.get_collection.return_value
 
     vector_store.clear_vector_store_cache()
 
