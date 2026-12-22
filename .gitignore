@@ -29,6 +29,8 @@ frontend/dist/
 #plan
 /plan
 /docs
+GLOSSARY.md
+
 # OS & IDE
 .DS_Store
 Thumbs.db
