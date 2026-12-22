@@ -22,15 +22,21 @@ class ChatMessageListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, session_id):
-        before = request.query_params.get('before')
-        before = int(before) if before else None
-        
+        before_raw = request.query_params.get('before')
+        before = None
+        if before_raw is not None and before_raw != '':
+            try:
+                before = int(before_raw)
+            except ValueError:
+                return Response({"error": "before must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
+
         if not session_id:
-            return Response({"error": "session_id is required"}, status=400)
+            return Response({"error": "session_id is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         chats = services.get_user_chat(
             user_id=request.user.id,
-            session_id=int(session_id)
+            session_id=int(session_id),
+            before=before,
         )
 
         serializer = ChatMessageSerializer(chats, many=True)

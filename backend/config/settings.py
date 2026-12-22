@@ -30,6 +30,14 @@ EMBEDDING_MODEL_NAME = (
     os.getenv('EMBEDDING_MODEL_NAME')
     or 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
 )
+ALLOWED_GEMINI_MODELS = tuple(
+    model.strip()
+    for model in (
+        os.getenv('ALLOWED_GEMINI_MODELS')
+        or 'gemini-2.5-flash,gemini-3-flash-preview'
+    ).split(',')
+    if model.strip()
+)
 
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 MEDIA_URL = '/media/'

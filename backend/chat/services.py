@@ -83,8 +83,6 @@ def generate_chat_response(user_message, raw_chat_history, course_id=None, model
             })
             search_query = rewritten_msg.content.strip()
 
-            time.sleep(1)
-        
         docs = retriever.invoke(search_query)
         
         if len(docs) == 0:
@@ -156,35 +154,41 @@ def generate_chat_response(user_message, raw_chat_history, course_id=None, model
         # Lỗi mạng thực sự mới in ra câu này
         yield f"\n\n*(Lỗi kết nối: {str(e)})*"
     
-def process_chat_message(user, data: dict) -> dict:
+def process_chat_message(user, data: dict):
     course_id = data.get('course_id')
     user_text = data.get('message')
     session_id = data.get('session_id')
-    model_name = data.get('model_name', 'gemini-2.5-flash') # LẤY MODEL TỪ FRONTEND
+    model_name = data.get('model_name') or 'gemini-2.5-flash'
 
     try:
         course = Course.objects.get(id=course_id)
     except Course.DoesNotExist:
-        return {"success": False, "error": "The subject does not exist."}
+        return False, "The subject does not exist.", None
 
     if session_id:
         try:
             session = ChatSession.objects.get(id=session_id, user=user)
         except ChatSession.DoesNotExist:
-            return {"success": False, "error": "Invalid chat session."}
+            return False, "Invalid chat session.", None
+        if session.course_id != course.id:
+            return False, "Chat session does not belong to the specified course.", None
     else:
         title = user_text[:30] + "..." if len(user_text) > 30 else user_text
         session = ChatSession.objects.create(user=user, course=course, title=title)
 
-    ChatMessage.objects.create(session=session, sender_role='user', content=user_text)
+    # Fetch prior turns before saving the current prompt so history is accurate and not duplicated
+    recent_messages = list(
+        ChatMessage.objects.filter(session_id=session.id)
+        .order_by('-created_at', '-id')[:6]
+    )
+    recent_messages.reverse()
 
-    recent_messages = ChatMessage.objects.filter(session_id=session_id).order_by('-created_at')[:6]
-    recent_messages = reversed(recent_messages)
-    
-    raw_chat_history = []
-    for msg in recent_messages:
-        role = 'user' if msg.sender_role else 'ai' 
-        raw_chat_history.append({'role': role, 'content': msg.content})
+    raw_chat_history = [
+        {'role': msg.sender_role, 'content': msg.content}
+        for msg in recent_messages
+    ]
+
+    ChatMessage.objects.create(session=session, sender_role='user', content=user_text)
     
     def stream_and_save():
         full_ai_content = ""
@@ -210,7 +214,11 @@ def process_chat_message(user, data: dict) -> dict:
     return True, stream_and_save, session.id
     
 def get_user_chat_sessions(user_id: int, course_id: int = None):
-    sessions = ChatSession.objects.filter(user_id=user_id).order_by('-created_at')
+    sessions = (
+        ChatSession.objects.select_related('course')
+        .filter(user_id=user_id)
+        .order_by('-created_at')
+    )
     if course_id is not None:
         sessions = sessions.filter(course_id=course_id)
     return sessions
