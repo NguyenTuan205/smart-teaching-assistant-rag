@@ -43,8 +43,8 @@ const Admin = () => {
                 fetchUsers(),
                 fetchCourses() 
             ]);
-            setUsers(usersData); 
-            setCourses(coursesData);
+            setUsers(Array.isArray(usersData) ? usersData : (usersData?.results || []));
+            setCourses(Array.isArray(coursesData) ? coursesData : (coursesData?.results || []));
         } catch (error) {
             toast.error("Không thể tải dữ liệu hệ thống");
         } finally {

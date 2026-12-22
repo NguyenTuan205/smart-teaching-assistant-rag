@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from django.http import StreamingHttpResponse, JsonResponse
 from rest_framework import status
 from courses.models import Course
+from config.pagination import paginate_response
 from config.permissions import user_can_access_course
 from .serializers import ChatMessageSerializer, ChatSessionSerializer, ChatInputSerializer 
 
@@ -15,8 +16,7 @@ class ChatSessionListView(APIView):
     def get(self, request):
         course_id = request.query_params.get('course_id')
         sessions = services.get_user_chat_sessions(request.user.id, course_id)
-        serializer = ChatSessionSerializer(sessions, many=True)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return paginate_response(sessions, request, ChatSessionSerializer, view=self)
 
 class ChatMessageListView(APIView):
     permission_classes = [IsAuthenticated]

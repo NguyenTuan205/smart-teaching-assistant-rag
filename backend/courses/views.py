@@ -4,7 +4,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
 from . import services
+from .models import Course
 from .serializers import CourseSerializer
+from config.pagination import paginate_response
 from config.permissions import user_can_access_course
 
 # Create your views here.
@@ -15,29 +17,20 @@ class CourseListCreateView(APIView):
 
     def get(self, request):
         user = request.user
-        
+
         # 1. Nếu là Admin -> Lấy tất cả
         if user.is_admin:
             courses = services.get_all_courses()
-            serializer = CourseSerializer(courses, many=True)
-            
+
         # 2. Nếu là Teacher -> Lấy môn giáo viên đó dạy
         elif user.is_teacher:
             courses = services.get_courses_by_teacher(user.id)
-            serializer = CourseSerializer(courses, many=True)
-            
+
         # 3. Nếu là Student -> Lấy môn sinh viên đó đăng ký
         else:
-            enrollments = services.get_courses_by_student(user.id)
-            # Bóc tách lấy object Course từ Enrollment
-            courses = [enrollment.course for enrollment in enrollments]
-            serializer = CourseSerializer(courses, many=True)
+            courses = Course.objects.filter(enrollment__student=user).distinct()
 
-        return Response({
-            "success": True,
-            "message": "Lấy danh sách khóa học thành công.",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        return paginate_response(courses, request, CourseSerializer, view=self)
     def post(self, request):
         # Kiểm tra thêm quyền: Phải là Admin mới được tạo khóa học
         if not request.user.is_admin:

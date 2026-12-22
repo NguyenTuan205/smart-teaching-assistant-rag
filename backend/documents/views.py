@@ -10,6 +10,7 @@ from courses.models import Course
 from .models import Document
 from .serializers import DocumentSerializer
 from .services import create_document_service, delete_document_service
+from config.pagination import paginate_response
 from config.permissions import IsAdminOrTeacher, user_can_manage_course_documents
 
 class DocumentListCreateAPIView(APIView):
@@ -23,9 +24,8 @@ class DocumentListCreateAPIView(APIView):
             documents = Document.objects.all()
         else:
             documents = Document.objects.filter(uploaded_by=user)
-        
-        serializer = DocumentSerializer(documents, many=True)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+
+        return paginate_response(documents, request, DocumentSerializer, view=self)
 
     def post(self, request):
         course_id = request.data.get("course_id")

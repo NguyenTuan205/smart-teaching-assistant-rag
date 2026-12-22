@@ -79,7 +79,8 @@ const DashBoard = () => {
 
                 if (response.ok) {
                     const data = await response.json();
-                    const formattedHistory = data.map(session => ({
+                    const sessions = Array.isArray(data) ? data : (data?.results || []);
+                    const formattedHistory = sessions.map(session => ({
                         id: session.id,
                         title: session.title || `Phiên chat môn ${session.course_name || ''}`,
                         date: session.created_at ? new Date(session.created_at).toLocaleDateString() : 'Gần đây'

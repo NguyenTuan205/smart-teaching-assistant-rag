@@ -34,8 +34,8 @@ const Knowledge = () => {
                 fetchDocuments(),
                 fetchCourses()
             ]);
-            setDocuments(docsData);
-            setCourses(coursesData);
+            setDocuments(Array.isArray(docsData) ? docsData : (docsData?.results || []));
+            setCourses(Array.isArray(coursesData) ? coursesData : (coursesData?.results || []));
         } catch (error) {
             console.error("Lỗi khi lấy dữ liệu:", error);
         }

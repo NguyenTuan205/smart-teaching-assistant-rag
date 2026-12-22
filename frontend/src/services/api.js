@@ -58,7 +58,8 @@ api.interceptors.response.use(
 export const fetchUsers = async (role = '') => {
     const url = role ? `/api/users/?role=${role}` : '/api/users/';
     const response = await api.get(url);
-    return response.data
+    const payload = response.data;
+    return Array.isArray(payload) ? payload : (payload?.results || []);
 };
 
 export const createUser = async (userData) => {
@@ -78,7 +79,9 @@ export const deleteUser = async (userId) => {
 
 export const fetchCourses = async () => {
     const response = await api.get('/api/courses/');
-    return response.data.data || []; 
+    const payload = response.data;
+    if (Array.isArray(payload)) return payload;
+    return payload?.results || payload?.data || [];
 };
 
 export const createCourse = async (courseData) => {
@@ -97,7 +100,9 @@ export const uploadDocument = async (courseId, file) => {
 
 export const fetchDocuments = async () => {
     const response = await api.get('/api/documents/');
-    return response.data;
+    const payload = response.data;
+    return Array.isArray(payload) ? payload : (payload?.results || []);
+};
 };
 
 // ==========================================

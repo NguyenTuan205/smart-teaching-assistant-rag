@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.shortcuts import get_object_or_404
 from django.contrib.auth import get_user_model
 from django.conf import settings
+from config.pagination import paginate_response
 from .serializers import GoogleAuthSerializer, UserProfileSerializer, UserListDetailSerializer, UserCreateUpdateSerializer
 from . import services
 
@@ -46,8 +47,7 @@ class UserListView(APIView):
         # Lấy danh sách User (?role=student hoặc ?role=teacher)
         role_filter = request.query_params.get('role', None)
         users = services.get_all_users(role=role_filter)
-        serializer = UserListDetailSerializer(users, many=True)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return paginate_response(users, request, UserListDetailSerializer, view=self)
 
     def post(self, request):
         if not getattr(request.user, 'is_admin', False):
