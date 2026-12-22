@@ -30,13 +30,13 @@ class ChatInputSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         allow_blank=True,
-        default="gemini-2.5-flash",
+        default="",
     )
 
     def validate_model_name(self, value):
         allowed = getattr(settings, "ALLOWED_GEMINI_MODELS", DEFAULT_ALLOWED_GEMINI_MODELS)
         if not value or not value.strip():
-            return allowed[0] if allowed else "gemini-2.5-flash"
+            return allowed[0] if allowed else DEFAULT_ALLOWED_GEMINI_MODELS[0]
         cleaned = value.strip()
         if cleaned not in allowed:
             raise serializers.ValidationError(

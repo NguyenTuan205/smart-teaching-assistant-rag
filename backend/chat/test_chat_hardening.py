@@ -56,6 +56,35 @@ class TestChatBugFixesAndHardening:
             {"role": "ai", "content": "A1"},
         ]
 
+    def test_new_session_creation_uses_resolved_session_and_saves_messages(
+        self, api_client, enrolled_student, sample_course
+    ):
+        captured = {}
+
+        def fake_generate(user_message, raw_chat_history, course_id=None, model_name=None):
+            captured["history"] = raw_chat_history
+            captured["model_name"] = model_name
+            yield "Welcome answer"
+
+        api_client.force_authenticate(user=enrolled_student)
+        with patch("chat.services.generate_chat_response", side_effect=fake_generate):
+            res = api_client.post(
+                "/api/chat/send/",
+                data={"course_id": sample_course.id, "message": "First question"},
+                format="json",
+            )
+            assert res.status_code == 200
+            list(res.streaming_content)
+
+        session_id = int(res["X-Chat-Session-Id"])
+        assert captured["history"] == []
+        saved_roles = list(
+            ChatMessage.objects.filter(session_id=session_id)
+            .order_by("id")
+            .values_list("sender_role", flat=True)
+        )
+        assert saved_roles == ["user", "ai"]
+
     def test_invalid_course_returns_400_without_unpack_crash(
         self, api_client, admin_user
     ):
@@ -104,7 +133,7 @@ class TestChatBugFixesAndHardening:
         assert res.json()["success"] is False
 
     def test_unapproved_gemini_model_rejected_with_400(
-        self, api_client, enrolled_student, sample_course
+        self, api_client, enrolled_student, sample_course, settings
     ):
         api_client.force_authenticate(user=enrolled_student)
         res = api_client.post(
@@ -117,6 +146,36 @@ class TestChatBugFixesAndHardening:
             format="json",
         )
         assert res.status_code == 400
+
+        # Customizing ALLOWED_GEMINI_MODELS updates both validation and omitted default
+        settings.ALLOWED_GEMINI_MODELS = ("gemini-3-flash-preview",)
+        res_rejected = api_client.post(
+            "/api/chat/send/",
+            data={
+                "course_id": sample_course.id,
+                "message": "Hello",
+                "model_name": "gemini-2.5-flash",
+            },
+            format="json",
+        )
+        assert res_rejected.status_code == 400
+
+        captured = {}
+
+        def fake_generate(user_message, raw_chat_history, course_id=None, model_name=None):
+            captured["model_name"] = model_name
+            yield "OK"
+
+        with patch("chat.services.generate_chat_response", side_effect=fake_generate):
+            res_default = api_client.post(
+                "/api/chat/send/",
+                data={"course_id": sample_course.id, "message": "Hello"},
+                format="json",
+            )
+            assert res_default.status_code == 200
+            list(res_default.streaming_content)
+
+        assert captured["model_name"] == "gemini-3-flash-preview"
 
     def test_cursor_pagination_before_returns_strictly_older_messages(
         self, api_client, enrolled_student, sample_course
@@ -139,6 +198,10 @@ class TestChatBugFixesAndHardening:
         assert res.status_code == 200
         returned_ids = [m["id"] for m in res.data]
         assert returned_ids == [msgs[2].id, msgs[1].id, msgs[0].id]
+
+        res_zero = api_client.get(f"/api/chat/sessions/{session.id}/?before=0")
+        assert res_zero.status_code == 200
+        assert res_zero.data == []
 
     def test_chat_session_list_omits_messages_and_includes_course_name(
         self, api_client, enrolled_student, sample_course, django_assert_max_num_queries

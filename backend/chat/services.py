@@ -158,12 +158,13 @@ def process_chat_message(user, data: dict):
     course_id = data.get('course_id')
     user_text = data.get('message')
     session_id = data.get('session_id')
-    model_name = data.get('model_name') or 'gemini-2.5-flash'
+    allowed_models = getattr(settings, 'ALLOWED_GEMINI_MODELS', ('gemini-2.5-flash',))
+    model_name = data.get('model_name') or allowed_models[0]
 
     try:
         course = Course.objects.get(id=course_id)
     except Course.DoesNotExist:
-        return False, "The subject does not exist.", None
+        return False, "The course does not exist.", None
 
     if session_id:
         try:
@@ -176,7 +177,7 @@ def process_chat_message(user, data: dict):
         title = user_text[:30] + "..." if len(user_text) > 30 else user_text
         session = ChatSession.objects.create(user=user, course=course, title=title)
 
-    # Fetch prior turns before saving the current prompt so history is accurate and not duplicated
+    # Fetch prior turns before saving the current chat message so history is accurate and not duplicated
     recent_messages = list(
         ChatMessage.objects.filter(session_id=session.id)
         .order_by('-created_at', '-id')[:6]
@@ -228,6 +229,6 @@ def get_user_chat(user_id: int, session_id: int, before: int = None, limit: int 
     if session_id is None:
         return Response({"error": "session_id is required"},status=status.HTTP_400_BAD_REQUEST)
     chats = ChatMessage.objects.filter(session_id=session_id, session__user_id=user_id)
-    if before:
+    if before is not None:
         chats = chats.filter(id__lt=before)
     return chats.order_by('-id')[:limit]
