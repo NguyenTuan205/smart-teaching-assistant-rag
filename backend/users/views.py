@@ -82,12 +82,12 @@ class UserDetailView(APIView):
         return get_object_or_404(User, id=user_id)
 
     def get(self, request, user_id):
-        user = self.get_object(user_id)
-        if not getattr(request.user, 'is_admin', False) and request.user.id != user.id:
+        if not getattr(request.user, 'is_admin', False) and request.user.id != user_id:
             return Response(
                 {"message": "Bạn không có quyền xem thông tin người dùng này!"},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        user = self.get_object(user_id)
         serializer = UserListDetailSerializer(user)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -199,12 +199,12 @@ class UserCoursesView(APIView):
         return get_object_or_404(User, id=user_id)
 
     def get(self, request, user_id):
-        user = self.get_object(user_id)
-        if not getattr(request.user, 'is_admin', False) and request.user.id != user.id:
+        if not getattr(request.user, 'is_admin', False) and request.user.id != user_id:
             return Response(
                 {"message": "Bạn không có quyền xem danh sách môn học của người dùng này!"},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        user = self.get_object(user_id)
         try:
             if user.role == User.Role.TEACHER:
                 courses = user.teaching_courses.all()

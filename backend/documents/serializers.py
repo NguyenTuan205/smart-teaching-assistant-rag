@@ -32,4 +32,4 @@ class DocumentSerializer(serializers.ModelSerializer):
     def get_uploader_name(self, obj):
         if not obj.uploaded_by:
             return None
-        return obj.uploaded_by.name or obj.uploaded_by.email
+        return (obj.uploaded_by.name or '').strip() or obj.uploaded_by.email

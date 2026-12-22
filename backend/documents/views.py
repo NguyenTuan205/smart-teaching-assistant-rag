@@ -28,14 +28,6 @@ class DocumentListCreateAPIView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):
-        if not request.user.is_admin and not request.user.is_teacher:
-            return Response({
-                "success": False,
-                "message": "Bạn không có quyền đăng tài liệu. Chỉ Admin hoặc Giáo viên mới có quyền này!",
-                "data": None,
-                "errors": None
-            }, status=status.HTTP_403_FORBIDDEN)
-        
         course_id = request.data.get("course_id")
         file_obj = request.FILES.get('file')
         

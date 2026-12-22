@@ -69,20 +69,29 @@ class TestUsersRBAC:
         assert api_client.get("/api/users/").status_code == 200
 
     def test_user_detail_restricted_to_admin_or_self(
-        self, api_client, admin_user, student_user, other_student
+        self, api_client, admin_user, teacher_user, student_user, other_student
     ):
         api_client.force_authenticate(user=student_user)
         assert api_client.get(f"/api/users/{student_user.id}/").status_code == 200
+        assert api_client.get(f"/api/users/{other_student.id}/").status_code == 403
+        # Non-existent user ID must also return 403 (no existence leak)
+        assert api_client.get("/api/users/999999/").status_code == 403
+
+        api_client.force_authenticate(user=teacher_user)
         assert api_client.get(f"/api/users/{other_student.id}/").status_code == 403
 
         api_client.force_authenticate(user=admin_user)
         assert api_client.get(f"/api/users/{other_student.id}/").status_code == 200
 
     def test_user_courses_restricted_to_admin_or_self(
-        self, api_client, admin_user, student_user, other_student
+        self, api_client, admin_user, teacher_user, student_user, other_student
     ):
         api_client.force_authenticate(user=student_user)
         assert api_client.get(f"/api/users/{student_user.id}/courses/").status_code == 200
+        assert api_client.get(f"/api/users/{other_student.id}/courses/").status_code == 403
+        assert api_client.get("/api/users/999999/courses/").status_code == 403
+
+        api_client.force_authenticate(user=teacher_user)
         assert api_client.get(f"/api/users/{other_student.id}/courses/").status_code == 403
 
         api_client.force_authenticate(user=admin_user)
@@ -179,13 +188,31 @@ class TestDocumentsRBACAndSerializer:
         mock_thread.assert_called_once()
         assert res.data["data"]["uploader_name"] == teacher_user.name
 
+    def test_admin_can_upload_to_any_course(
+        self, api_client, admin_user, sample_course, tmp_path, settings
+    ):
+        settings.MEDIA_ROOT = str(tmp_path)
+        api_client.force_authenticate(user=admin_user)
+        dummy_file = SimpleUploadedFile("admin_doc.txt", b"admin content", content_type="text/plain")
+
+        with patch("documents.services.threading.Thread") as mock_thread:
+            res = api_client.post(
+                "/api/documents/",
+                data={"course_id": sample_course.id, "file": dummy_file},
+                format="multipart",
+            )
+
+        assert res.status_code == 201
+        mock_thread.assert_called_once()
+        assert res.data["data"]["uploader_name"] == admin_user.name
+
     def test_document_uploader_name_falls_back_to_email_when_name_blank(
         self, api_client, admin_user, sample_course, tmp_path, settings
     ):
         settings.MEDIA_ROOT = str(tmp_path)
         nameless_teacher = User.objects.create_user(
             email="noname@test.edu",
-            name="",
+            name="   ",
             role=User.Role.TEACHER,
         )
         Document.objects.create(
