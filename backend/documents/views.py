@@ -20,10 +20,11 @@ class DocumentListCreateAPIView(APIView):
     
     def get(self, request):
         user = request.user
+        base_qs = Document.objects.select_related('course', 'uploaded_by')
         if user.is_admin:
-            documents = Document.objects.all()
+            documents = base_qs.all()
         else:
-            documents = Document.objects.filter(uploaded_by=user)
+            documents = base_qs.filter(uploaded_by=user)
 
         return paginate_response(documents, request, DocumentSerializer, view=self)
 

@@ -1,15 +1,26 @@
 import re
-import pandas as pd
-from google.oauth2 import id_token
-from google.auth.transport import requests
-from django.utils import timezone
+
 from django.conf import settings
-from django.shortcuts import get_object_or_404
 from django.contrib.auth import get_user_model
-from courses.models import Enrollment
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from google.auth.transport import requests
+from google.oauth2 import id_token
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from config.excel import clean_cell, read_excel_dataframe
+from courses.models import Enrollment
+
 User = get_user_model()
+
+ROLE_CODE_PREFIX = {
+    "STUDENT": "SV",
+    "TEACHER": "GV",
+    "ADMIN": "AD",
+}
 
 def verify_google_token(token: str):
     # Xác thực token với Google và trả về thông tin user
@@ -155,48 +166,138 @@ def delete_user_service(user_instance):
             "data": None
         }
 
-def import_users_from_excel(file) -> dict:
-    try:
-        df = pd.read_excel(file, engine='openpyxl')
-        df = df.replace({pd.NA: None}) 
-    except Exception as e:
-        return {"success": False, "message": "Định dạng file không hợp lệ.", "data": None}
+def _load_role_code_counters() -> dict[str, int]:
+    """Compute current max numeric suffix per role prefix in a single query."""
+    counters = {prefix: 0 for prefix in ROLE_CODE_PREFIX.values()}
+    counters["US"] = 0
+    existing_codes = User.objects.exclude(user_code__isnull=True).values_list("user_code", flat=True)
+    for code in existing_codes:
+        if not code:
+            continue
+        match = re.match(r"^([A-Z]+)(\d+)$", code)
+        if match:
+            prefix, num_str = match.group(1), match.group(2)
+            if prefix in counters:
+                counters[prefix] = max(counters[prefix], int(num_str))
+    return counters
 
-    success_count = 0
+
+def _next_user_code(role: str, counters: dict[str, int]) -> str:
+    prefix = ROLE_CODE_PREFIX.get(role, "US")
+    counters[prefix] = counters.get(prefix, 0) + 1
+    return f"{prefix}{counters[prefix]:03d}"
+
+
+def import_users_from_excel(file) -> dict:
+    df, err = read_excel_dataframe(file, required_columns=("name", "email", "role"))
+    if err:
+        return {
+            "success": False,
+            "message": err,
+            "error": err,
+            "created": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": [],
+        }
+
+    valid_rows = []
+    seen_emails = set()
     errors = []
+    valid_roles = set(User.Role.values)
 
     for index, row in df.iterrows():
-        row_number = index + 2 
+        row_number = index + 2
+        raw_email = clean_cell(row.get("email")).lower()
+        name = clean_cell(row.get("name"))
+        raw_role = clean_cell(row.get("role")).upper() or User.Role.STUDENT
 
-        email = row.get('Email')
-        name = row.get('Name')
-        role = row.get('Role', User.Role.STUDENT)
-        user_code = generate_user_code(role)
-
-        if not email:
-            errors.append(f"Dòng {row_number}: Thiếu email.")
+        if not raw_email:
+            errors.append({"row": row_number, "reason": "Thiếu email."})
             continue
-        if role not in User.Role.values:
-            errors.append(f"Dòng {row_number}: Role '{role}' không hợp lệ.")
-            continue
-        if User.objects.filter(email=email).exists():
-            errors.append(f"Dòng {row_number}: Email '{email}' đã tồn tại.")
-            continue
-
         try:
+            validate_email(raw_email)
+        except ValidationError:
+            errors.append({"row": row_number, "reason": f"Email '{raw_email}' không hợp lệ."})
+            continue
+        if raw_role not in valid_roles:
+            errors.append({"row": row_number, "reason": f"Role '{raw_role}' không hợp lệ."})
+            continue
+        if raw_email in seen_emails:
+            errors.append({"row": row_number, "reason": f"Email '{raw_email}' bị trùng trong file."})
+            continue
+
+        seen_emails.add(raw_email)
+        valid_rows.append({"email": raw_email, "name": name, "role": raw_role})
+
+    if not valid_rows:
+        return {
+            "success": True,
+            "message": f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
+            "created": 0,
+            "updated": 0,
+            "skipped": len(errors),
+            "errors": errors,
+        }
+
+    existing_by_email = {
+        u.email.lower(): u for u in User.objects.filter(email__in=seen_emails)
+    }
+
+    needs_code = any(
+        (r["email"] not in existing_by_email)
+        or (existing_by_email[r["email"]].role != r["role"])
+        or (not existing_by_email[r["email"]].user_code)
+        for r in valid_rows
+    )
+    counters = _load_role_code_counters() if needs_code else {}
+
+    to_create = []
+    to_update = []
+
+    for row in valid_rows:
+        existing = existing_by_email.get(row["email"])
+        if existing is None:
             user = User(
-                email=email,
-                name=name if name else "",
-                role=role,
-                user_code=user_code
+                email=row["email"],
+                name=row["name"],
+                role=row["role"],
+                is_staff=(row["role"] == User.Role.ADMIN),
+                is_active=True,
+                user_code=_next_user_code(row["role"], counters),
             )
-            user.set_unusable_password() 
-            user.save()
-            success_count += 1
-        except Exception as e:
-            errors.append(f"Dòng {row_number}: Lỗi lưu db - {str(e)}")
+            user.set_unusable_password()
+            to_create.append(user)
+        else:
+            role_changed = existing.role != row["role"]
+            existing.name = row["name"]
+            existing.role = row["role"]
+            existing.is_staff = existing.is_superuser or (row["role"] == User.Role.ADMIN)
+            if role_changed or not existing.user_code:
+                existing.user_code = _next_user_code(row["role"], counters)
+            to_update.append(existing)
 
-    if success_count == 0 and errors:
-        return {"success": False, "message": "Không có user nào import thành công.", "data": {"errors": errors}}
+    with transaction.atomic():
+        if to_create:
+            User.objects.bulk_create(to_create, batch_size=500)
+        if to_update:
+            User.objects.bulk_update(
+                to_update,
+                fields=["name", "role", "is_staff", "user_code"],
+                batch_size=500,
+            )
 
-    return {"success": True, "message": f"Import thành công {success_count} user.", "data": {"errors": errors} if errors else None}
+    created_count = len(to_create)
+    updated_count = len(to_update)
+    skipped_count = len(errors)
+    return {
+        "success": True,
+        "message": (
+            f"Import hoàn tất: tạo mới {created_count}, "
+            f"cập nhật {updated_count}, bỏ qua {skipped_count}."
+        ),
+        "created": created_count,
+        "updated": updated_count,
+        "skipped": skipped_count,
+        "errors": errors,
+    }

@@ -1,8 +1,7 @@
-from django.core.exceptions import ObjectDoesNotExist
-from django.db import IntegrityError
-import pandas as pd
 from django.db import transaction
-from .models import Course, User, Enrollment
+
+from config.excel import clean_cell, read_excel_dataframe
+from .models import Course, Enrollment, User
 
 def get_all_courses():
     return Course.objects.all()
@@ -186,125 +185,224 @@ def update_student_grade(course_id: int, student_id: int, grade: float) -> dict:
     }
 
 def import_courses_from_excel(file) -> dict:
-    try:
-        df = pd.read_excel(file, engine='openpyxl')
-        df = df.replace({pd.NA: None}) 
-    except Exception as e:
-        return {"success": False, "message": "Định dạng file không hợp lệ hoặc không thể đọc.", "data": None}
-
-    success_count = 0
-    errors = []
-
-    for index, row in df.iterrows():
-        row_number = index + 2 
-
-        code = row.get('Code')
-        name = row.get('Name')
-
-        if not code or str(code).strip() == "":
-            errors.append(f"Dòng {row_number}: Bỏ qua vì thiếu mã môn học (code).")
-            continue
-            
-        if not name or str(name).strip() == "":
-            errors.append(f"Dòng {row_number}: Bỏ qua vì thiếu tên môn học (name).")
-            continue
-
-        clean_code = str(code).strip()
-        if Course.objects.filter(code=clean_code).exists():
-            errors.append(f"Dòng {row_number}: Mã môn học '{clean_code}' đã tồn tại.")
-            continue
-
-        try:
-            Course.objects.create(
-                code=clean_code,
-                name=str(name).strip(),
-            )
-            success_count += 1
-        except Exception as e:
-            errors.append(f"Dòng {row_number}: Lỗi khi lưu DB - {str(e)}")
-
-    if success_count == 0 and errors:
+    df, err = read_excel_dataframe(file, required_columns=("code", "name"))
+    if err:
         return {
             "success": False,
-            "message": "Không có môn học nào được import thành công.",
-            "data": {"errors": errors}
+            "message": err,
+            "error": err,
+            "created": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": [],
         }
 
-    return {
-        "success": True,
-        "message": f"Import thành công {success_count} môn học.",
-        "data": {"errors": errors} if errors else None
-    }
-
-def import_members_to_course(file) -> dict:
-    try:
-        df = pd.read_excel(file, engine='openpyxl')
-        df = df.replace({pd.NA: None}) 
-    except Exception as e:
-        return {"success": False, "message": "Định dạng file không hợp lệ.", "data": None}
-
-    success_count = 0
+    valid_rows = []
+    seen_codes = set()
     errors = []
-    
-    course_cache = {}
 
     for index, row in df.iterrows():
-        row_number = index + 2 
-        email = row.get('Email')
-        course_code = row.get('Course Code') 
+        row_number = index + 2
+        code = clean_cell(row.get("code"))
+        name = clean_cell(row.get("name"))
 
-        if not email or str(email).strip() == "":
-            errors.append(f"Dòng {row_number}: Bỏ qua vì thiếu email.")
+        if not code:
+            errors.append({"row": row_number, "reason": "Thiếu mã khóa học (code)."})
             continue
-            
-        if not course_code or str(course_code).strip() == "":
-            errors.append(f"Dòng {row_number}: Bỏ qua vì thiếu mã môn học (course_code).")
+        if not name:
+            errors.append({"row": row_number, "reason": "Thiếu tên khóa học (name)."})
             continue
-
-        clean_email = str(email).strip()
-        clean_course_code = str(course_code).strip()
-
-        if clean_course_code not in course_cache:
-            course = Course.objects.filter(code=clean_course_code).first()
-            course_cache[clean_course_code] = course
-            
-        course = course_cache[clean_course_code]
-        
-        if not course:
-            errors.append(f"Dòng {row_number}: Môn học có mã '{clean_course_code}' không tồn tại.")
+        if code in seen_codes:
+            errors.append({"row": row_number, "reason": f"Mã khóa học '{code}' bị trùng trong file."})
             continue
 
-        user = User.objects.filter(email=clean_email).first()
+        seen_codes.add(code)
+        valid_rows.append({"code": code, "name": name})
+
+    if not valid_rows:
+        return {
+            "success": True,
+            "message": f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
+            "created": 0,
+            "updated": 0,
+            "skipped": len(errors),
+            "errors": errors,
+        }
+
+    existing_by_code = {c.code: c for c in Course.objects.filter(code__in=seen_codes)}
+    to_create = []
+    to_update = []
+
+    for row in valid_rows:
+        existing = existing_by_code.get(row["code"])
+        if existing is None:
+            to_create.append(Course(code=row["code"], name=row["name"]))
+        else:
+            existing.name = row["name"]
+            to_update.append(existing)
+
+    with transaction.atomic():
+        if to_create:
+            Course.objects.bulk_create(to_create, batch_size=500)
+        if to_update:
+            Course.objects.bulk_update(to_update, fields=["name"], batch_size=500)
+
+    created_count = len(to_create)
+    updated_count = len(to_update)
+    skipped_count = len(errors)
+    return {
+        "success": True,
+        "message": (
+            f"Import hoàn tất: tạo mới {created_count}, "
+            f"cập nhật {updated_count}, bỏ qua {skipped_count}."
+        ),
+        "created": created_count,
+        "updated": updated_count,
+        "skipped": skipped_count,
+        "errors": errors,
+    }
+
+
+def import_members_to_course(file) -> dict:
+    df, err = read_excel_dataframe(
+        file,
+        required_columns=("email", "course_code"),
+        normalize_spaces=True,
+    )
+    if err:
+        return {
+            "success": False,
+            "message": err,
+            "error": err,
+            "created": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": [],
+        }
+
+    parsed_rows = []
+    seen_pairs = set()
+    emails = set()
+    codes = set()
+    errors = []
+
+    for index, row in df.iterrows():
+        row_number = index + 2
+        email = clean_cell(row.get("email")).lower()
+        code = clean_cell(row.get("course_code"))
+
+        if not email:
+            errors.append({"row": row_number, "reason": "Thiếu email."})
+            continue
+        if not code:
+            errors.append({"row": row_number, "reason": "Thiếu mã khóa học (course_code)."})
+            continue
+
+        pair = (email, code)
+        if pair in seen_pairs:
+            errors.append(
+                {"row": row_number, "reason": f"Cặp ({email}, {code}) bị trùng trong file."}
+            )
+            continue
+
+        seen_pairs.add(pair)
+        emails.add(email)
+        codes.add(code)
+        parsed_rows.append((row_number, email, code))
+
+    if not parsed_rows:
+        return {
+            "success": True,
+            "message": f"Import hoàn tất: phân công 0, bỏ qua {len(errors)}.",
+            "created": 0,
+            "updated": 0,
+            "skipped": len(errors),
+            "errors": errors,
+        }
+
+    users_by_email = {u.email.lower(): u for u in User.objects.filter(email__in=emails)}
+    courses_by_code = {c.code: c for c in Course.objects.filter(code__in=codes)}
+
+    student_pairs = []
+    teacher_pairs = []
+
+    for row_number, email, code in parsed_rows:
+        user = users_by_email.get(email)
         if not user:
-            errors.append(f"Dòng {row_number}: Không tìm thấy user '{clean_email}'.")
+            errors.append({"row": row_number, "reason": f"Không tìm thấy User '{email}'."})
+            continue
+        course = courses_by_code.get(code)
+        if not course:
+            errors.append({"row": row_number, "reason": f"Không tìm thấy Course '{code}'."})
             continue
 
         if user.is_student:
-            enrollment, created = Enrollment.objects.get_or_create(course=course, student=user)
-            if not created:
-                errors.append(f"Dòng {row_number}: Sinh viên '{clean_email}' đã có trong môn '{clean_course_code}'.")
-            else:
-                success_count += 1
-                
+            student_pairs.append((row_number, user, course))
         elif user.is_teacher:
-            if course.teachers.filter(id=user.id).exists():
-                errors.append(f"Dòng {row_number}: Giáo viên '{clean_email}' đã dạy môn '{clean_course_code}'.")
-            else:
-                course.teachers.add(user)
-                success_count += 1
-                
+            teacher_pairs.append((row_number, user, course))
         else:
-            errors.append(f"Dòng {row_number}: '{clean_email}' là Admin, không thể thêm vào lớp học.")
+            errors.append(
+                {"row": row_number, "reason": f"'{email}' là Admin, không thể thêm vào Course."}
+            )
 
-    if success_count == 0 and errors:
-        return {
-            "success": False,
-            "message": "Không có thành viên nào được thêm thành công.",
-            "data": {"errors": errors}
-        }
+    new_enrollments = []
+    if student_pairs:
+        student_ids = {u.id for _, u, _ in student_pairs}
+        course_ids = {c.id for _, _, c in student_pairs}
+        existing_enrollments = set(
+            Enrollment.objects.filter(
+                student_id__in=student_ids,
+                course_id__in=course_ids,
+            ).values_list("student_id", "course_id")
+        )
+        for row_number, user, course in student_pairs:
+            if (user.id, course.id) in existing_enrollments:
+                errors.append(
+                    {
+                        "row": row_number,
+                        "reason": f"Student '{user.email}' đã có Enrollment trong '{course.code}'.",
+                    }
+                )
+            else:
+                new_enrollments.append(Enrollment(student=user, course=course))
 
+    teacher_through = Course.teachers.through
+    new_teacher_links = []
+    if teacher_pairs:
+        teacher_ids = {u.id for _, u, _ in teacher_pairs}
+        course_ids = {c.id for _, _, c in teacher_pairs}
+        existing_teachers = set(
+            teacher_through.objects.filter(
+                user_id__in=teacher_ids,
+                course_id__in=course_ids,
+            ).values_list("user_id", "course_id")
+        )
+        for row_number, user, course in teacher_pairs:
+            if (user.id, course.id) in existing_teachers:
+                errors.append(
+                    {
+                        "row": row_number,
+                        "reason": f"Teacher '{user.email}' đã được phân công dạy '{course.code}'.",
+                    }
+                )
+            else:
+                new_teacher_links.append(teacher_through(course_id=course.id, user_id=user.id))
+
+    with transaction.atomic():
+        if new_enrollments:
+            Enrollment.objects.bulk_create(new_enrollments, batch_size=500, ignore_conflicts=True)
+        if new_teacher_links:
+            teacher_through.objects.bulk_create(
+                new_teacher_links, batch_size=500, ignore_conflicts=True
+            )
+
+    created_count = len(new_enrollments) + len(new_teacher_links)
+    skipped_count = len(errors)
     return {
         "success": True,
-        "message": f"Đã thêm thành công {success_count} thành viên vào các môn học.",
-        "data": {"errors": errors} if errors else None
+        "message": f"Import hoàn tất: phân công {created_count}, bỏ qua {skipped_count}.",
+        "created": created_count,
+        "updated": 0,
+        "skipped": skipped_count,
+        "errors": errors,
     }

@@ -1,4 +1,3 @@
-import pandas as pd
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -7,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.shortcuts import get_object_or_404
 from django.contrib.auth import get_user_model
 from django.conf import settings
+from courses import services as course_services
 from config.pagination import paginate_response
 from .serializers import GoogleAuthSerializer, UserProfileSerializer, UserListDetailSerializer, UserCreateUpdateSerializer
 from . import services
@@ -145,52 +145,10 @@ class ImportUserExcelView(APIView):
         file = request.FILES.get('file')
         if not file:
             return Response({"error": "Vui lòng đính kèm file Excel."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            df = pd.read_excel(file)
-            
-            # CHUẨN HOÁ CỘT EXCEL: Đổi tất cả tiêu đề cột sang chữ thường và xóa khoảng trắng dư
-            df.columns = [str(col).strip().lower() for col in df.columns]
-            
-            # LƯU Ý: Đổi 'username' thành 'name' cho khớp đúng file Excel và Database của bạn
-            required_columns = ['name', 'email', 'role']
-            missing_cols = [col for col in required_columns if col not in df.columns]
-            
-            if missing_cols:
-                return Response(
-                    {"error": f"File thiếu các cột: {', '.join(missing_cols)}"}, 
-                    status=status.HTTP_400_BAD_REQUEST
-                )
 
-            created_count = 0
-            updated_count = 0
-            
-            for index, row in df.iterrows():
-                email = str(row['email']).strip()
-                name = str(row['name']).strip() # Lấy cột Name trong file excel
-                role = str(row['role']).strip().upper() if pd.notna(row['role']) else 'STUDENT'
-                
-                if not email or email == 'nan':
-                    continue
-
-                user, created = User.objects.update_or_create(
-                    email=email,
-                    defaults={
-                        'name': name, # Đã sửa thành key 'name' của Database
-                        'role': role
-                    }
-                )
-                if created:
-                    created_count += 1
-                else:
-                    updated_count += 1
-            
-            return Response({
-                "message": f"Import thành công! Đã thêm {created_count} user mới, cập nhật {updated_count} user."
-            }, status=status.HTTP_200_OK)
-            
-        except Exception as e:
-            return Response({"error": f"Đã xảy ra lỗi khi xử lý file: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        result = services.import_users_from_excel(file)
+        status_code = status.HTTP_200_OK if result["success"] else status.HTTP_400_BAD_REQUEST
+        return Response(result, status=status_code)
 
 class UserCoursesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -239,7 +197,6 @@ class UserCoursesView(APIView):
         except Exception as e:
             return Response({"error": f"Lỗi khi cập nhật môn học: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
         
-        # MỚI: API IMPORT MÔN HỌC (Đọc cột Code, Name)
 class ImportCourseExcelView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -248,31 +205,14 @@ class ImportCourseExcelView(APIView):
             return Response({"message": "Không có quyền!"}, status=status.HTTP_403_FORBIDDEN)
 
         file = request.FILES.get('file')
-        if not file: return Response({"error": "Vui lòng đính kèm file Excel."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            df = pd.read_excel(file)
-            df.columns = [str(col).strip().lower() for col in df.columns]
-            
-            if 'code' not in df.columns or 'name' not in df.columns:
-                return Response({"error": "File thiếu cột 'Code' hoặc 'Name'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not file:
+            return Response({"error": "Vui lòng đính kèm file Excel."}, status=status.HTTP_400_BAD_REQUEST)
 
-            created_count = 0
-            for index, row in df.iterrows():
-                code = str(row['code']).strip()
-                name = str(row['name']).strip()
-                if not code or code == 'nan': continue
+        result = course_services.import_courses_from_excel(file)
+        status_code = status.HTTP_200_OK if result["success"] else status.HTTP_400_BAD_REQUEST
+        return Response(result, status=status_code)
 
-                # Nhớ import Course model ở đầu file views.py
-                from courses.models import Course 
-                _, created = Course.objects.update_or_create(code=code, defaults={'name': name})
-                if created: created_count += 1
-            
-            return Response({"message": f"Import thành công! Đã thêm mới/cập nhật {created_count} môn học."}, status=status.HTTP_200_OK)
-        except Exception as e:
-            return Response({"error": f"Lỗi: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-# MỚI: API IMPORT PHÂN CÔNG (Đọc cột Email, Course Code)
 class ImportMemberCourseExcelView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -281,36 +221,9 @@ class ImportMemberCourseExcelView(APIView):
             return Response({"message": "Không có quyền!"}, status=status.HTTP_403_FORBIDDEN)
 
         file = request.FILES.get('file')
-        if not file: return Response({"error": "Vui lòng đính kèm file Excel."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            df = pd.read_excel(file)
-            # Chuẩn hoá cột: chữ thường, biến khoảng trắng thành dấu gạch dưới (course code -> course_code)
-            df.columns = [str(col).strip().lower().replace(' ', '_') for col in df.columns]
-            
-            if 'email' not in df.columns or 'course_code' not in df.columns:
-                return Response({"error": "File thiếu cột 'Email' hoặc 'Course Code'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not file:
+            return Response({"error": "Vui lòng đính kèm file Excel."}, status=status.HTTP_400_BAD_REQUEST)
 
-            success_count = 0
-            from courses.models import Course
-            for index, row in df.iterrows():
-                email = str(row['email']).strip()
-                course_code = str(row['course_code']).strip()
-                if not email or email == 'nan' or not course_code or course_code == 'nan': continue
-
-                try:
-                    user = User.objects.get(email=email)
-                    course = Course.objects.get(code=course_code)
-                    
-                    if user.role == User.Role.TEACHER:
-                        user.teaching_courses.add(course)
-                        success_count += 1
-                    elif user.role == User.Role.STUDENT:
-                        user.enrolled_courses.add(course)
-                        success_count += 1
-                except:
-                    continue # Bỏ qua nếu email hoặc mã môn không tồn tại trong DB
-            
-            return Response({"message": f"Import thành công! Đã phân công {success_count} lượt vào hệ thống."}, status=status.HTTP_200_OK)
-        except Exception as e:
-            return Response({"error": f"Lỗi: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        result = course_services.import_members_to_course(file)
+        status_code = status.HTTP_200_OK if result["success"] else status.HTTP_400_BAD_REQUEST
+        return Response(result, status=status_code)
