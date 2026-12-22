@@ -32,3 +32,26 @@ def read_excel_dataframe(file, required_columns: tuple[str, ...], normalize_spac
         return None, f"File thiếu các cột bắt buộc: {', '.join(missing)}."
 
     return df, None
+
+
+def build_import_result(
+    *,
+    success: bool,
+    message: str,
+    created: int = 0,
+    updated: int = 0,
+    skipped: int = 0,
+    errors: list[dict] | None = None,
+) -> dict:
+    """Build a consistent Bulk Import response payload."""
+    payload = {
+        "success": success,
+        "message": message,
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors or [],
+    }
+    if not success:
+        payload["error"] = message
+    return payload

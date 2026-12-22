@@ -11,7 +11,7 @@ from google.auth.transport import requests
 from google.oauth2 import id_token
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from config.excel import clean_cell, read_excel_dataframe
+from config.excel import build_import_result, clean_cell, read_excel_dataframe
 from courses.models import Enrollment
 
 User = get_user_model()
@@ -68,13 +68,7 @@ def generate_tokens_for_user(user):
     
 # Quản lý user
 def generate_user_code(role: str) -> str:
-    prefix_map = {
-        "STUDENT": "SV",
-        "TEACHER": "GV",
-        "ADMIN": "AD"
-    }
-
-    prefix = prefix_map.get(role, "US")
+    prefix = ROLE_CODE_PREFIX.get(role, "US")
 
     users = User.objects.filter(user_code__startswith=prefix)
 
@@ -191,15 +185,7 @@ def _next_user_code(role: str, counters: dict[str, int]) -> str:
 def import_users_from_excel(file) -> dict:
     df, err = read_excel_dataframe(file, required_columns=("name", "email", "role"))
     if err:
-        return {
-            "success": False,
-            "message": err,
-            "error": err,
-            "created": 0,
-            "updated": 0,
-            "skipped": 0,
-            "errors": [],
-        }
+        return build_import_result(success=False, message=err)
 
     valid_rows = []
     seen_emails = set()
@@ -231,14 +217,12 @@ def import_users_from_excel(file) -> dict:
         valid_rows.append({"email": raw_email, "name": name, "role": raw_role})
 
     if not valid_rows:
-        return {
-            "success": True,
-            "message": f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
-            "created": 0,
-            "updated": 0,
-            "skipped": len(errors),
-            "errors": errors,
-        }
+        return build_import_result(
+            success=True,
+            message=f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
+            skipped=len(errors),
+            errors=errors,
+        )
 
     existing_by_email = {
         u.email.lower(): u for u in User.objects.filter(email__in=seen_emails)
@@ -269,12 +253,13 @@ def import_users_from_excel(file) -> dict:
             user.set_unusable_password()
             to_create.append(user)
         else:
-            role_changed = existing.role != row["role"]
+            effective_role = User.Role.ADMIN if existing.is_superuser else row["role"]
+            role_changed = existing.role != effective_role
             existing.name = row["name"]
-            existing.role = row["role"]
-            existing.is_staff = existing.is_superuser or (row["role"] == User.Role.ADMIN)
+            existing.role = effective_role
+            existing.is_staff = existing.is_superuser or (effective_role == User.Role.ADMIN)
             if role_changed or not existing.user_code:
-                existing.user_code = _next_user_code(row["role"], counters)
+                existing.user_code = _next_user_code(effective_role, counters)
             to_update.append(existing)
 
     with transaction.atomic():
@@ -290,14 +275,14 @@ def import_users_from_excel(file) -> dict:
     created_count = len(to_create)
     updated_count = len(to_update)
     skipped_count = len(errors)
-    return {
-        "success": True,
-        "message": (
+    return build_import_result(
+        success=True,
+        message=(
             f"Import hoàn tất: tạo mới {created_count}, "
             f"cập nhật {updated_count}, bỏ qua {skipped_count}."
         ),
-        "created": created_count,
-        "updated": updated_count,
-        "skipped": skipped_count,
-        "errors": errors,
-    }
+        created=created_count,
+        updated=updated_count,
+        skipped=skipped_count,
+        errors=errors,
+    )

@@ -1,6 +1,6 @@
 from django.db import transaction
 
-from config.excel import clean_cell, read_excel_dataframe
+from config.excel import build_import_result, clean_cell, read_excel_dataframe
 from .models import Course, Enrollment, User
 
 def get_all_courses():
@@ -187,15 +187,7 @@ def update_student_grade(course_id: int, student_id: int, grade: float) -> dict:
 def import_courses_from_excel(file) -> dict:
     df, err = read_excel_dataframe(file, required_columns=("code", "name"))
     if err:
-        return {
-            "success": False,
-            "message": err,
-            "error": err,
-            "created": 0,
-            "updated": 0,
-            "skipped": 0,
-            "errors": [],
-        }
+        return build_import_result(success=False, message=err)
 
     valid_rows = []
     seen_codes = set()
@@ -220,14 +212,12 @@ def import_courses_from_excel(file) -> dict:
         valid_rows.append({"code": code, "name": name})
 
     if not valid_rows:
-        return {
-            "success": True,
-            "message": f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
-            "created": 0,
-            "updated": 0,
-            "skipped": len(errors),
-            "errors": errors,
-        }
+        return build_import_result(
+            success=True,
+            message=f"Import hoàn tất: tạo mới 0, cập nhật 0, bỏ qua {len(errors)}.",
+            skipped=len(errors),
+            errors=errors,
+        )
 
     existing_by_code = {c.code: c for c in Course.objects.filter(code__in=seen_codes)}
     to_create = []
@@ -250,17 +240,17 @@ def import_courses_from_excel(file) -> dict:
     created_count = len(to_create)
     updated_count = len(to_update)
     skipped_count = len(errors)
-    return {
-        "success": True,
-        "message": (
+    return build_import_result(
+        success=True,
+        message=(
             f"Import hoàn tất: tạo mới {created_count}, "
             f"cập nhật {updated_count}, bỏ qua {skipped_count}."
         ),
-        "created": created_count,
-        "updated": updated_count,
-        "skipped": skipped_count,
-        "errors": errors,
-    }
+        created=created_count,
+        updated=updated_count,
+        skipped=skipped_count,
+        errors=errors,
+    )
 
 
 def import_members_to_course(file) -> dict:
@@ -270,15 +260,7 @@ def import_members_to_course(file) -> dict:
         normalize_spaces=True,
     )
     if err:
-        return {
-            "success": False,
-            "message": err,
-            "error": err,
-            "created": 0,
-            "updated": 0,
-            "skipped": 0,
-            "errors": [],
-        }
+        return build_import_result(success=False, message=err)
 
     parsed_rows = []
     seen_pairs = set()
@@ -311,14 +293,12 @@ def import_members_to_course(file) -> dict:
         parsed_rows.append((row_number, email, code))
 
     if not parsed_rows:
-        return {
-            "success": True,
-            "message": f"Import hoàn tất: phân công 0, bỏ qua {len(errors)}.",
-            "created": 0,
-            "updated": 0,
-            "skipped": len(errors),
-            "errors": errors,
-        }
+        return build_import_result(
+            success=True,
+            message=f"Import hoàn tất: phân công 0, bỏ qua {len(errors)}.",
+            skipped=len(errors),
+            errors=errors,
+        )
 
     users_by_email = {u.email.lower(): u for u in User.objects.filter(email__in=emails)}
     courses_by_code = {c.code: c for c in Course.objects.filter(code__in=codes)}
@@ -398,11 +378,10 @@ def import_members_to_course(file) -> dict:
 
     created_count = len(new_enrollments) + len(new_teacher_links)
     skipped_count = len(errors)
-    return {
-        "success": True,
-        "message": f"Import hoàn tất: phân công {created_count}, bỏ qua {skipped_count}.",
-        "created": created_count,
-        "updated": 0,
-        "skipped": skipped_count,
-        "errors": errors,
-    }
+    return build_import_result(
+        success=True,
+        message=f"Import hoàn tất: phân công {created_count}, bỏ qua {skipped_count}.",
+        created=created_count,
+        skipped=skipped_count,
+        errors=errors,
+    )

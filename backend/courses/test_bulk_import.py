@@ -36,7 +36,7 @@ class TestUnifiedBulkImport:
         excel = _make_excel_upload(rows, "users_500.xlsx")
 
         api_client.force_authenticate(user=admin_user)
-        with django_assert_max_num_queries(10):
+        with django_assert_max_num_queries(9):
             res = api_client.post("/api/users/import-excel/", {"file": excel}, format="multipart")
 
         assert res.status_code == 200
@@ -89,6 +89,24 @@ class TestUnifiedBulkImport:
         assert created_user.role == User.Role.TEACHER
         assert created_user.user_code.startswith("GV")
 
+    def test_bulk_import_preserves_superuser_admin_invariant(self, api_client, admin_user):
+        superuser = User.objects.create_superuser(
+            email="root@test.edu",
+            password="secret",
+            name="Root",
+        )
+        excel = _make_excel_upload(
+            [{"Name": "Root Renamed", "Email": "root@test.edu", "Role": "STUDENT"}],
+            "superuser.xlsx",
+        )
+        api_client.force_authenticate(user=admin_user)
+        res = api_client.post("/api/users/import-excel/", {"file": excel}, format="multipart")
+        assert res.status_code == 200
+        superuser.refresh_from_db()
+        assert superuser.name == "Root Renamed"
+        assert superuser.role == User.Role.ADMIN
+        assert superuser.is_staff is True
+
     def test_bulk_import_courses_500_rows_and_both_endpoints_unified(
         self, api_client, admin_user, django_assert_max_num_queries
     ):
@@ -97,7 +115,7 @@ class TestUnifiedBulkImport:
         excel = _make_excel_upload(rows, "courses_500.xlsx")
 
         api_client.force_authenticate(user=admin_user)
-        with django_assert_max_num_queries(10):
+        with django_assert_max_num_queries(9):
             res = api_client.post("/api/users/import-courses/", {"file": excel}, format="multipart")
 
         assert res.status_code == 200
@@ -118,7 +136,7 @@ class TestUnifiedBulkImport:
         assert len(res_v2.data["errors"]) == 1
         assert Course.objects.get(code="CS000").name == "Updated Via Courses URL"
 
-    def test_bulk_import_members_500_rows_under_10_queries_and_partial_errors(
+    def test_bulk_import_enrollments_and_assignments_500_rows_under_10_queries(
         self, api_client, admin_user, django_assert_max_num_queries
     ):
         course = Course.objects.create(code="BULK101", name="Bulk Course")
@@ -137,10 +155,10 @@ class TestUnifiedBulkImport:
         ] + [
             {"Email": f"s{i}@test.edu", "Course Code": "BULK101"} for i in range(495)
         ]
-        excel = _make_excel_upload(rows, "members_500.xlsx")
+        excel = _make_excel_upload(rows, "enrollments_500.xlsx")
 
         api_client.force_authenticate(user=admin_user)
-        with django_assert_max_num_queries(10):
+        with django_assert_max_num_queries(9):
             res = api_client.post("/api/users/import-members/", {"file": excel}, format="multipart")
 
         assert res.status_code == 200
@@ -156,7 +174,7 @@ class TestUnifiedBulkImport:
             {"Email": "s0@test.edu", "Course Code": "NO_SUCH_COURSE"},
             {"Email": "s0@test.edu", "Course Code": "BULK101"},  # already enrolled
         ]
-        excel_bad = _make_excel_upload(bad_rows, "members_bad.xlsx")
+        excel_bad = _make_excel_upload(bad_rows, "enrollments_bad.xlsx")
         res_bad = api_client.post(
             "/api/courses/import/members/", {"file": excel_bad}, format="multipart"
         )

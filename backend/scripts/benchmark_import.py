@@ -1,5 +1,5 @@
 """
-Benchmark script for 1,000-row Bulk Import operations (Users, Courses, Members/Enrollments).
+Benchmark script for 1,000-row Bulk Import operations (Users, Courses, Course Assignments & Enrollments).
 
 Usage (from repo root):
     .venv/Scripts/python.exe backend/scripts/benchmark_import.py
@@ -60,7 +60,7 @@ def main(row_count: int = 1000):
         for i in range(row_count)
     ]
     course_rows = [{"Code": f"BENCH{i:04d}", "Name": f"Benchmark Course {i}"} for i in range(row_count)]
-    member_rows = [
+    enrollment_rows = [
         {
             "Email": f"bench_user_{i}@test.edu",
             "Course Code": f"BENCH{i % 20:04d}",
@@ -72,9 +72,9 @@ def main(row_count: int = 1000):
         _measure(f"Bulk Import Users ({row_count} rows)", import_users_from_excel, _build_excel_buffer(user_rows)),
         _measure(f"Bulk Import Courses ({row_count} rows)", import_courses_from_excel, _build_excel_buffer(course_rows)),
         _measure(
-            f"Bulk Import Members ({row_count} rows)",
+            f"Bulk Import Enrollments & Assignments ({row_count} rows)",
             import_members_to_course,
-            _build_excel_buffer(member_rows),
+            _build_excel_buffer(enrollment_rows),
         ),
     ]
 
