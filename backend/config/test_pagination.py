@@ -71,6 +71,12 @@ class TestStandardPagination:
         assert len(res.data["results"]) == 2
         assert res.data["next"] is not None
 
+        res_p2 = api_client.get("/api/documents/?page=2&page_size=2")
+        assert res_p2.status_code == 200
+        assert len(res_p2.data["results"]) == 2
+        assert res_p2.data["previous"] is not None
+        assert res_p2.data["next"] is None
+
     def test_chat_sessions_list_is_paginated(self, api_client, admin_user, sample_course):
         for i in range(4):
             ChatSession.objects.create(
@@ -86,3 +92,9 @@ class TestStandardPagination:
         assert res.data["count"] == 4
         assert len(res.data["results"]) == 2
         assert res.data["next"] is not None
+
+        res_p2 = api_client.get("/api/chat/sessions/?page=2&page_size=2")
+        assert res_p2.status_code == 200
+        assert len(res_p2.data["results"]) == 2
+        assert res_p2.data["previous"] is not None
+        assert res_p2.data["next"] is None

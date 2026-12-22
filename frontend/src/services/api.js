@@ -55,11 +55,15 @@ api.interceptors.response.use(
     }
 );
 
+const extractResults = (payload) => {
+    if (Array.isArray(payload)) return payload;
+    return payload?.results || payload?.data || [];
+};
+
 export const fetchUsers = async (role = '') => {
     const url = role ? `/api/users/?role=${role}` : '/api/users/';
     const response = await api.get(url);
-    const payload = response.data;
-    return Array.isArray(payload) ? payload : (payload?.results || []);
+    return extractResults(response.data);
 };
 
 export const createUser = async (userData) => {
@@ -79,9 +83,7 @@ export const deleteUser = async (userId) => {
 
 export const fetchCourses = async () => {
     const response = await api.get('/api/courses/');
-    const payload = response.data;
-    if (Array.isArray(payload)) return payload;
-    return payload?.results || payload?.data || [];
+    return extractResults(response.data);
 };
 
 export const createCourse = async (courseData) => {
@@ -100,9 +102,7 @@ export const uploadDocument = async (courseId, file) => {
 
 export const fetchDocuments = async () => {
     const response = await api.get('/api/documents/');
-    const payload = response.data;
-    return Array.isArray(payload) ? payload : (payload?.results || []);
-};
+    return extractResults(response.data);
 };
 
 // ==========================================
@@ -111,7 +111,7 @@ export const fetchDocuments = async () => {
 export const fetchChatSessions = async (courseId = '') => {
     const url = courseId ? `/api/chat/sessions/?course_id=${courseId}` : '/api/chat/sessions/';
     const response = await api.get(url);
-    return response.data;
+    return extractResults(response.data);
 };
 
 export const sendMessage = async (chatData) => {
